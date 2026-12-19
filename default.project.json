@@ -1,0 +1,23 @@
+{
+  "name": "InfiniteRising",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "InfiniteRising": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "InfiniteRising": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "InfiniteRising": { "$path": "src/client" }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "Gravity": 196.2,
+        "StreamingEnabled": false
+      }
+    }
+  }
+}
