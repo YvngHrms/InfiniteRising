@@ -23,10 +23,12 @@ function Geometry.light(parent, size, frame, color)
 end
 
 function Geometry.arrow(parent, frame, color)
+	local bars = {}
 	for _, sign in { -1, 1 } do
 		local bar = frame * CFrame.new(sign * 0.63, 0.025, 0) * CFrame.Angles(0, -sign * math.pi / 4, 0)
-		Geometry.light(parent, Vector3.new(2, 0.05, 0.35), bar, color)
+		table.insert(bars, Geometry.light(parent, Vector3.new(2, 0.05, 0.35), bar, color))
 	end
+	return bars
 end
 
 return Geometry

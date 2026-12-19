@@ -39,33 +39,69 @@ local function moving(index, level, direction)
 	return pad
 end
 
+local function mixed(index, level, direction)
+	if index == 2 then
+		return beam(index, level)
+	end
+	return stones(index, level, direction)
+end
+
+local function rotating(index, level, direction)
+	if index ~= 2 or not settings.MovingEnabled then
+		return basic(index, level)
+	end
+	local size = settings.RotatingSize
+	return { width = size.X, length = size.Y, spin = direction }
+end
+
+local function alternating(index, level, direction)
+	if index == 2 and settings.MovingEnabled then
+		return { twins = direction, width = settings.TwinWidth, length = level.Pad }
+	end
+	return basic(index, level)
+end
+
 local catalog = {
 	{ id = "BasicPlatforms", minLevel = 1, generate = basic },
 	{ id = "ZigzagPlatforms", minLevel = 1, generate = zigzag },
 	{ id = "SpiralStairs", minLevel = 1, generate = spiral },
 	{ id = "SteppingStones", minLevel = 1, generate = stones },
 	{ id = "MovingPlatforms", minLevel = 2, generate = moving },
+	{ id = "RotatingBeams", minLevel = 2, generate = rotating },
+	{ id = "MixedParkour", minLevel = 2, generate = mixed },
 	{ id = "NarrowBeams", minLevel = 3, generate = beam },
+	{ id = "AlternatingPlatforms", minLevel = 3, generate = alternating },
 }
 
 local Obstacles = {}
 
-function Obstacles.choose(random, level, previous)
+function Obstacles.choose(random, level, previous, used)
 	if not previous then
+		used[catalog[1]] = true
 		return catalog[1]
 	end
 	local options = {}
 	for _, pattern in catalog do
-		if pattern.minLevel <= level and pattern ~= previous then
+		if pattern.minLevel <= level and not used[pattern] then
 			table.insert(options, pattern)
 		end
 	end
-	return options[random:NextInteger(1, #options)]
+	if #options == 0 then
+		table.clear(used)
+		for _, pattern in catalog do
+			if pattern.minLevel <= level and pattern ~= previous then
+				table.insert(options, pattern)
+			end
+		end
+	end
+	local chosen = options[random:NextInteger(1, #options)]
+	used[chosen] = true
+	return chosen
 end
 
 -- A physical carriage carries standing avatars through friction. Only its
 -- target changes during play. The rail bounds all possible landing positions.
-function Obstacles.mount(platform, stripe, direction)
+function Obstacles.mount(platform, stripe, spec)
 	local rail = platform:Clone()
 	rail.Name = "Guide"
 	rail.Size = Vector3.one
@@ -82,16 +118,28 @@ function Obstacles.mount(platform, stripe, direction)
 	stripe.Massless = true
 	stripe.Anchored = false
 
-	local slide = Instance.new("PrismaticConstraint")
-	slide.Attachment0 = Instance.new("Attachment", rail)
-	slide.Attachment1 = Instance.new("Attachment", platform)
-	slide.LimitsEnabled = true
-	slide.LowerLimit = -settings.Travel
-	slide.UpperLimit = settings.Travel
-	slide.ActuatorType = Enum.ActuatorType.Servo
-	slide.ServoMaxForce = 100000
-	slide.Speed = settings.SlideSpeed
-	slide.Parent = rail
+	local pivot = Instance.new("Attachment", rail)
+	local carriage = Instance.new("Attachment", platform)
+	local joint
+	if spec.spin then
+		pivot.CFrame = CFrame.Angles(0, 0, math.pi / 2)
+		carriage.CFrame = pivot.CFrame
+		joint = Instance.new("HingeConstraint")
+		joint.ActuatorType = Enum.ActuatorType.Motor
+		joint.MotorMaxTorque = 100000
+		joint.AngularVelocity = 2 * math.pi * spec.spin / settings.RotationPeriod
+	else
+		joint = Instance.new("PrismaticConstraint")
+		joint.LimitsEnabled = true
+		joint.LowerLimit = -settings.Travel
+		joint.UpperLimit = settings.Travel
+		joint.ActuatorType = Enum.ActuatorType.Servo
+		joint.ServoMaxForce = 100000
+		joint.Speed = settings.SlideSpeed
+	end
+	joint.Attachment0 = pivot
+	joint.Attachment1 = carriage
+	joint.Parent = rail
 	platform.Anchored = false
 	if not platform:CanSetNetworkOwnership() then
 		platform.Anchored = true
@@ -99,7 +147,34 @@ function Obstacles.mount(platform, stripe, direction)
 		return nil
 	end
 	platform:SetNetworkOwner(nil)
-	return { slide = slide, direction = direction }
+	return joint
+end
+
+-- A safe neighbour appears before the old tile turns off. The warning
+-- interval is longer than a full jump, even when two players arrive together.
+function Obstacles.updateTwins(pair, elapsed)
+	local period = settings.SwitchPeriod
+	local step = math.floor(elapsed / period)
+	local warning = elapsed % period >= period - settings.SwitchWarning
+	local first = if step % 2 == 0 then 1 else 2
+	if pair.first == first and pair.warning == warning then
+		return
+	end
+	pair.first = first
+	pair.warning = warning
+	for index, tile in pair.tiles do
+		local fading = index == first and warning
+		local solid = index == first or warning
+		tile.slab.CanCollide = solid
+		tile.slab.CanQuery = solid
+		tile.slab.Transparency = if solid then 0 else 0.85
+		tile.slab.Color = if fading then Color3.fromRGB(205, 109, 46) else pair.color
+		tile.stripe.Color = if fading then Color3.fromRGB(255, 188, 68) else Color3.fromRGB(59, 255, 212)
+		tile.stripe.Transparency = if solid then 0 else 0.8
+		for _, bar in tile.arrow do
+			bar.Transparency = if fading then 0 else 1
+		end
+	end
 end
 
 return Obstacles

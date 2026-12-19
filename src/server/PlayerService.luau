@@ -1,6 +1,9 @@
 local Players = game:GetService("Players")
 local PhysicsService = game:GetService("PhysicsService")
 local Config = require(game.ReplicatedStorage.InfiniteRising.Config)
+local DataService = require(script.Parent.DataService)
+local Cosmetics = require(script.Parent.Cosmetics)
+local Commerce = require(script.Parent.Commerce)
 
 local PlayerService = {}
 local group = "Climbers"
@@ -25,21 +28,30 @@ local function configureCharacter(player, character)
 	humanoid.WalkSpeed = Config.WalkSpeed
 	humanoid.UseJumpPower = true
 	humanoid.JumpPower = Config.JumpPower
+	Commerce.recheck(player)
+	Cosmetics.apply(character, player:GetAttribute("PassStyle") or player:GetAttribute("Equipped"))
 	character:SetAttribute("Ready", true)
 end
 
 local function setupPlayer(player)
 	player.RespawnLocation = lobbySpawn
 	player:SetAttribute("Status", "Lobby")
-	player:SetAttribute("Best", 0)
-	player:SetAttribute("Played", 0)
-	player:SetAttribute("Wins", 0)
+	player:SetAttribute("Preference", "Classic")
+	local function updateStyle()
+		if player.Character then
+			Cosmetics.apply(player.Character, player:GetAttribute("PassStyle") or player:GetAttribute("Equipped"))
+		end
+	end
+	player:GetAttributeChangedSignal("Equipped"):Connect(updateStyle)
+	player:GetAttributeChangedSignal("PassStyle"):Connect(updateStyle)
+	Commerce.join(player)
 	player.CharacterAdded:Connect(function(character)
 		configureCharacter(player, character)
 	end)
 	if player.Character then
 		task.spawn(configureCharacter, player, player.Character)
 	end
+	task.spawn(DataService.load, player)
 end
 
 function PlayerService.start(spawnPad)
@@ -49,6 +61,7 @@ function PlayerService.start(spawnPad)
 	end
 	PhysicsService:CollisionGroupSetCollidable(group, group, false)
 	Players.RespawnTime = 2
+	Players.PlayerRemoving:Connect(DataService.remove)
 	Players.PlayerAdded:Connect(setupPlayer)
 	for _, player in Players:GetPlayers() do
 		setupPlayer(player)
@@ -56,6 +69,10 @@ function PlayerService.start(spawnPad)
 end
 
 function PlayerService.ready(player)
+	local status = player:GetAttribute("DataStatus")
+	if not status or status == "Loading" or status == "Leaving" then
+		return false
+	end
 	local character = player.Character
 	if not character or not character:GetAttribute("Ready") then
 		return false
@@ -88,7 +105,8 @@ function PlayerService.checkLobby()
 	end
 end
 
-function PlayerService.enter(player, startPoint, index, count)
+function PlayerService.enter(player, startPoint, index, count, day)
+	Commerce.recheck(player)
 	local character = player.Character
 	local root = character.HumanoidRootPart
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -111,11 +129,14 @@ function PlayerService.enter(player, startPoint, index, count)
 	player:SetAttribute("Height", 0)
 	player:SetAttribute("Peak", 0)
 	player:SetAttribute("Record", false)
+	player:SetAttribute("EliminationEndsAt", nil)
 	player:SetAttribute("Status", "Active")
 	return {
 		player = player, character = character, humanoid = humanoid, root = root,
-		hip = hip, active = true, peak = 0, previousBest = player:GetAttribute("Best"),
+		hip = hip, active = true, peak = 0, day = day,
+		previousBest = player:GetAttribute(if day then "DailyBest" else "Best"),
 		lastPosition = position, lastTime = 0, reachedAt = 0,
+		ceiling = Config.Validation.JumpAllowance, support = 0,
 	}
 end
 
@@ -134,6 +155,13 @@ function PlayerService.eliminate(entry, invalid)
 	if entry.player.Parent == Players then
 		entry.player:SetAttribute("Status", invalid and "Invalid" or "Out")
 		if PlayerService.present(entry) then
+			if not invalid and entry.started then
+				-- Keep the camera and the impact together until the avatar respawns.
+				entry.humanoid.BreakJointsOnDeath = false
+				entry.root.Anchored = true
+				entry.player:SetAttribute("EliminationEndsAt", workspace:GetServerTimeNow() + Config.Round.EliminationTime)
+				Cosmetics.burst(entry.player, entry.root.Position)
+			end
 			entry.humanoid.Health = 0
 		end
 	end

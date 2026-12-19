@@ -9,6 +9,9 @@
       "InfiniteRising": { "$path": "src/server" }
     },
     "StarterPlayer": {
+      "$properties": {
+        "CameraMaxZoomDistance": 32
+      },
       "StarterPlayerScripts": {
         "InfiniteRising": { "$path": "src/client" }
       }
