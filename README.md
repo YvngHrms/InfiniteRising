@@ -8,9 +8,26 @@ La [ficha de lanzamiento](release/LAUNCH.md) incluye la descripción en inglés,
 
 ## Probar en Roblox Studio
 
-Abre `InfiniteRising.rbxlx` y pulsa **Play (F5)**. El lobby y la torre se construyen al iniciar el servidor. La vista de edición puede aparecer vacía. Usa los controles nativos de movimiento, cámara y salto. Al quedar eliminado puedes observar a los supervivientes con **Spectate**.
+Abre [release/InfiniteRising.rbxlx](release/InfiniteRising.rbxlx) y pulsa **Play (F5)**. El lobby y la torre se construyen al iniciar el servidor. La vista de edición puede aparecer vacía. Usa los controles nativos de movimiento, cámara y salto. Al quedar eliminado puedes observar a los supervivientes con **Spectate**.
 
 **Music on/off** controla la música de esta sesión. El juego reproduce [Infinite Void de APM Official](https://create.roblox.com/store/asset/1842960025) dentro de Roblox. El volumen se atenúa en el lobby. La pista se utiliza bajo la [licencia musical de Roblox para la plataforma](https://en.help.roblox.com/hc/en-us/articles/360000927163-Using-Licensed-Music-on-Roblox).
+
+## Biomas y dificultad
+
+Cada 100 m se alcanza una esquina con el color del nuevo bioma. El HUD indica el nivel y el nombre del entorno. Cada tramo de 100 m tiene 16 lados de cuatro saltos. La semilla decide el orden de los obstáculos, las curvas, la separación y el desnivel de los saltos.
+
+| Altura | Bioma | Novedad |
+| --- | --- | --- |
+| 0 m | The Facility | Salida recta, zigzags, escaleras curvas y piedras |
+| 100 m | Neon Abyss | Plataformas móviles, vigas giratorias y tramos mixtos |
+| 200 m | Sky Ruins | Vigas estrechas y plataformas que se alternan con aviso |
+| 300 m | Frozen Heights | Una plataforma móvil entre dos vigas |
+| 400 m | The Void | Dos vigas conectadas por plataformas alternas |
+| 500 m | Magma Core | Saltos desde plataformas móviles a una viga giratoria y de vuelta |
+
+A los 600 m se repiten los entornos. La dificultad sigue aumentando. Las plataformas se estrechan, las curvas se acentúan y los obstáculos se mueven más rápido. Los ajustes se acercan gradualmente a límites que mantienen los saltos al alcance del personaje.
+
+La lava espera cinco segundos en ambos modos. En **Classic** acelera cuando el líder se aleja y vuelve a su ritmo base al recuperar terreno. El margen para activar esa aceleración baja progresivamente de 20 m hacia 8,5 m. Si te detienes, la lava sigue subiendo.
 
 ## Desafío diario
 
@@ -50,7 +67,7 @@ Desde PowerShell, con Rojo 7.8.1 en su ubicación actual:
 
 ```powershell
 Set-Location -LiteralPath 'C:\Proyectos\RobloxStudio\Infinite Rising'
-& '..\rojo-7.8.1-windows-x86_64\rojo.exe' build default.project.json -o InfiniteRising.rbxlx
+& '..\rojo-7.8.1-windows-x86_64\rojo.exe' build default.project.json -o release\InfiniteRising.rbxlx
 ```
 
 El archivo generado se excluye de Git. Para iterar en Studio, abre ese lugar, ejecuta el siguiente comando desde la misma carpeta y conecta el plugin Rojo a `localhost:34872` en modo edición. Inicia una prueba nueva tras sincronizar. Detén el servidor con Ctrl+C.
@@ -68,4 +85,4 @@ Edita `src/shared/Config.luau` y recompila o sincroniza. Las distancias internas
 - `Rewards` define las ganancias y el objetivo diario. `Cosmetics` contiene los identificadores internos persistentes, precios y colores de la tienda.
 - `Tower.MovingEnabled = false` permite probar las mismas secciones con plataformas fijas. Desde 100 m pueden aparecer vigas giratorias y tramos mixtos. Desde 200 m, cuando un panel alterno se vuelve ámbar, sigue la flecha hacia el panel sólido. Hay 1,6 s de margen.
 - En modo espectador se muestra primero al jugador que está más alto. Usa **Previous**, **Next** y **Lobby** para cambiar de vista. Con mando, usa Y, X y B respectivamente.
-- `Difficulty`, `Biomes` y `Lava` controlan la progresión. El sonido de lava queda desactivado hasta disponer de un recurso autorizado.
+- `BiomeMeters`, `Biomes`, `difficultyFor` y `Lava` controlan la progresión. La subida media por salto depende de `StudsPerMeter`, `SegmentsPerBiome` y `Steps`. Revalida los saltos si modificas esos valores. El sonido de lava queda desactivado hasta disponer de un recurso autorizado.

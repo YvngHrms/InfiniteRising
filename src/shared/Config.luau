@@ -1,6 +1,7 @@
 -- World distances and speeds use studs. Only scores and biome thresholds use game meters.
-return {
+local Config = {
 	StudsPerMeter = 2,
+	BiomeMeters = 100,
 	WalkSpeed = 16,
 	JumpPower = 50,
 	Data = {
@@ -71,6 +72,7 @@ return {
 		SpawnSpacing = 3,
 		Side = 40,
 		Steps = 4,
+		SegmentsPerBiome = 16,
 		Thickness = 1,
 		Landing = 9.2,
 		BeamLength = 9,
@@ -79,49 +81,69 @@ return {
 		MaxSegments = 128,
 		MaxHeight = 4096,
 		MovingEnabled = true,
-		Travel = 1.8,
-		Period = 5,
-		SlideSpeed = 3,
 		RotatingSize = Vector2.new(5.8, 10),
-		RotationPeriod = 14,
 		TwinWidth = 5.2,
 		TwinGap = 0.7,
-		SwitchPeriod = 4,
-		SwitchWarning = 1.6,
-	},
-	-- A segment spans one side of the central shaft.
-	Difficulty = {
-		{ Name = "Easy",    Meters = 0,   Rise = 2.9, Pad = 8.8, Shift = 1.9, Beam = 5.6 },
-		{ Name = "Normal",  Meters = 100, Rise = 3.2, Pad = 8.2, Shift = 2.3, Beam = 5.0 },
-		{ Name = "Hard",    Meters = 200, Rise = 3.4, Pad = 7.6, Shift = 2.6, Beam = 4.6 },
-		{ Name = "Extreme", Meters = 350, Rise = 3.5, Pad = 7.2, Shift = 2.9, Beam = 4.2 },
-		{ Name = "Insane",  Meters = 500, Rise = 3.6, Pad = 6.8, Shift = 3.1, Beam = 3.9 },
+		SwitchWarning = 1.4,
 	},
 	Biomes = {
 		{
-			Name = "The Facility", Meters = 0,
+			Name = "The Facility", Landmark = "Beacon",
 			Surface = Color3.fromRGB(82, 115, 150), Material = Enum.Material.Metal,
 			Accent = Color3.fromRGB(71, 227, 255), Trim = Color3.fromRGB(42, 115, 255),
 			Fog = Color3.fromRGB(21, 33, 65), Ambient = Color3.fromRGB(112, 132, 170),
 			Core = Color3.fromRGB(29, 45, 70), Tint = Color3.fromRGB(232, 247, 255),
 		},
 		{
-			Name = "Neon Abyss", Meters = 100,
+			Name = "Neon Abyss", Landmark = "Shard",
 			Surface = Color3.fromRGB(119, 90, 171), Material = Enum.Material.SmoothPlastic,
 			Accent = Color3.fromRGB(206, 147, 255), Trim = Color3.fromRGB(119, 68, 242),
 			Fog = Color3.fromRGB(35, 18, 68), Ambient = Color3.fromRGB(151, 110, 192),
 			Core = Color3.fromRGB(47, 29, 74), Tint = Color3.fromRGB(250, 230, 255),
+		},
+		{
+			Name = "Sky Ruins", Landmark = "Arch",
+			Surface = Color3.fromRGB(186, 152, 100), Material = Enum.Material.Sandstone,
+			Accent = Color3.fromRGB(255, 230, 129), Trim = Color3.fromRGB(70, 193, 172),
+			Fog = Color3.fromRGB(68, 117, 140), Ambient = Color3.fromRGB(182, 170, 142),
+			Core = Color3.fromRGB(86, 75, 64), Tint = Color3.fromRGB(255, 248, 227),
+		},
+		{
+			Name = "Frozen Heights", Landmark = "Crystal",
+			Surface = Color3.fromRGB(133, 188, 208), Material = Enum.Material.SmoothPlastic,
+			Accent = Color3.fromRGB(223, 255, 253), Trim = Color3.fromRGB(65, 205, 252),
+			Fog = Color3.fromRGB(79, 125, 175), Ambient = Color3.fromRGB(152, 191, 224),
+			Core = Color3.fromRGB(40, 85, 140), Tint = Color3.fromRGB(211, 240, 255),
+		},
+		{
+			Name = "The Void", Landmark = "Rift",
+			Surface = Color3.fromRGB(88, 65, 118), Material = Enum.Material.Slate,
+			Accent = Color3.fromRGB(255, 114, 198), Trim = Color3.fromRGB(169, 59, 228),
+			Fog = Color3.fromRGB(15, 8, 35), Ambient = Color3.fromRGB(135, 105, 163),
+			Core = Color3.fromRGB(29, 17, 47), Tint = Color3.fromRGB(255, 220, 247),
+		},
+		{
+			Name = "Magma Core", Landmark = "Vent",
+			Surface = Color3.fromRGB(132, 84, 70), Material = Enum.Material.Basalt,
+			Accent = Color3.fromRGB(255, 214, 109), Trim = Color3.fromRGB(255, 106, 50),
+			Fog = Color3.fromRGB(75, 25, 30), Ambient = Color3.fromRGB(183, 118, 100),
+			Core = Color3.fromRGB(58, 34, 37), Tint = Color3.fromRGB(255, 229, 212),
 		},
 	},
 	Lava = {
 		Depth = 14,
 		Width = 100,
 		Grace = 5,
-		InitialSpeed = 0.95,
-		Acceleration = 0.013,
-		DailyAcceleration = 0.021,
-		MaxSpeed = 4.8,
-		CatchUpDistance = 400,
+		InitialSpeed = 1.1,
+		ClassicSpeed = 3.9,
+		CatchUpDistance = 40,
+		MinimumDistance = 17,
+		CatchUpTime = 3,
+		MaxSpeed = 8.5,
+		DailyRampTime = 35,
+		DailyCruise = 4.1,
+		DailyAcceleration = 0.011,
+		DailyMaxSpeed = 5.85,
 		WarningDistance = 12,
 		SoundId = nil, -- Optional licensed loop.
 	},
@@ -135,3 +157,35 @@ return {
 		PositionSlack = 12,
 	},
 }
+
+function Config.stageAt(meters)
+	return 1 + math.floor(math.max(0, meters) / Config.BiomeMeters)
+end
+
+function Config.biomeFor(stage)
+	return Config.Biomes[1 + (stage - 1) % #Config.Biomes]
+end
+
+-- Only the scenery cycles. Each stage closes 20% of the remaining distance
+-- to the tuning limits, so jumps stay reachable even after several laps.
+function Config.pressure(stagesClimbed)
+	return 1 - 0.8 ^ stagesClimbed
+end
+
+function Config.difficultyFor(stage)
+	local p = Config.pressure(stage - 1)
+	return {
+		Pad = 8.8 - 2 * p,
+		Beam = 5.5 - 1.8 * p,
+		Shift = 2.5 + 2 * p,
+		Bend = 3 + 2.5 * p,
+		Stagger = 0.22 + 0.6 * p,
+		Spacing = 0.35 + 0.5 * p,
+		Travel = 1.6 + 1.4 * p,
+		Period = 5.4 - 2 * p,
+		RotationPeriod = 15 - 7 * p,
+		SwitchPeriod = 4.6 - 2 * p,
+	}
+end
+
+return Config

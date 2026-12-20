@@ -66,20 +66,34 @@ function Lava.create(parent, daily)
 	return { surface = surface, y = y, daily = daily }
 end
 
+-- Integrate both ramps from round time so Daily is independent of the
+-- fastest player, server frame rate and when a new segment gets generated.
+local function dailyRise(t)
+	local start = math.min(t, settings.DailyRampTime)
+	local acceleration = (settings.DailyCruise - settings.InitialSpeed) / settings.DailyRampTime
+	local rise = settings.InitialSpeed * start + 0.5 * acceleration * start ^ 2
+	local remaining = t - start
+	local ramp = math.min(remaining, (settings.DailyMaxSpeed - settings.DailyCruise) / settings.DailyAcceleration)
+	return rise + settings.DailyCruise * ramp + 0.5 * settings.DailyAcceleration * ramp ^ 2
+		+ settings.DailyMaxSpeed * (remaining - ramp)
+end
+
 function Lava.update(lava, elapsed, previous, leaderY)
 	local running = elapsed - settings.Grace
 	if running > 0 then
 		local dt = elapsed - math.max(previous, settings.Grace)
 		if lava.daily then
-			-- Integrate the capped speed directly, independent of leader and tick rate.
-			local ramp = math.min(running, (settings.MaxSpeed - settings.InitialSpeed) / settings.DailyAcceleration)
-			local rise = settings.InitialSpeed * ramp + 0.5 * settings.DailyAcceleration * ramp ^ 2
-			lava.y = Config.Tower.BaseY - settings.Depth + rise + settings.MaxSpeed * (running - ramp)
+			lava.y = Config.Tower.BaseY - settings.Depth + dailyRise(running)
 		else
-			local speed = settings.InitialSpeed + running * settings.Acceleration
-			local gap = leaderY - lava.y
-			local pressure = math.max(0, gap - settings.CatchUpDistance) / settings.CatchUpDistance
-			lava.y += math.min(settings.MaxSpeed, speed + pressure * settings.MaxSpeed) * dt
+			local climbed = math.max(0, leaderY - Config.Tower.BaseY) / Config.StudsPerMeter
+			local p = Config.pressure(climbed / Config.BiomeMeters)
+			local speed = settings.InitialSpeed + (settings.ClassicSpeed - settings.InitialSpeed) * p
+			local buffer = settings.CatchUpDistance - (settings.CatchUpDistance - settings.MinimumDistance) * p
+			local excess = math.max(0, leaderY - lava.y - buffer)
+			-- Only the excess lead triggers the extra speed. Never spend the
+			-- whole buffer catching up after a long server frame.
+			local boost = math.min(excess / settings.CatchUpTime, settings.MaxSpeed - speed)
+			lava.y += speed * dt + math.min(excess, boost * dt)
 		end
 		lava.surface.CFrame = surfaceFrame(lava.y)
 	end

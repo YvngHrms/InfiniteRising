@@ -7,6 +7,8 @@ local world = workspace:WaitForChild("InfiniteRising")
 
 local Effects = {}
 local currentBiome
+local currentStage = 1
+local currentSubject
 local nearLava = false
 local flowTween
 
@@ -60,14 +62,13 @@ end
 function Effects.update(playing, subject, distance)
 	animateLava(playing)
 	local height = if subject then subject:GetAttribute("Height") or 0 else 0
-	local biome = Config.Biomes[1]
-	for _, band in Config.Biomes do
-		-- Small hysteresis keeps a jump at a boundary from flickering.
-		local buffer = if band == currentBiome then 2 else 0
-		if height >= band.Meters - buffer then
-			biome = band
-		end
+	local stage = Config.stageAt(height)
+	-- Allow a two-meter dip after crossing a boundary in midair.
+	if subject == currentSubject and stage < currentStage and height >= (currentStage - 1) * Config.BiomeMeters - 2 then
+		stage = currentStage
 	end
+	currentSubject, currentStage = subject, stage
+	local biome = Config.biomeFor(stage)
 	local warning = Config.Lava.WarningDistance + (if nearLava then 2 else 0)
 	local danger = subject ~= nil and distance * Config.StudsPerMeter < warning
 	if biome ~= currentBiome then
@@ -81,7 +82,7 @@ function Effects.update(playing, subject, distance)
 		currentBiome = biome
 		nearLava = danger
 	end
-	return biome, danger
+	return biome, danger, stage
 end
 
 return Effects

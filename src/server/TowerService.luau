@@ -9,15 +9,7 @@ local turn = CFrame.Angles(0, math.pi / 2, 0)
 local metal = Color3.fromRGB(28, 39, 64)
 local cyan = Color3.fromRGB(59, 255, 212)
 
-local function bandAt(bands, height)
-	local meters = (height - settings.BaseY) / Config.StudsPerMeter
-	for index = #bands, 1, -1 do
-		if meters >= bands[index].Meters then
-			return index
-		end
-	end
-	return 1
-end
+local segmentHeight = Config.BiomeMeters * Config.StudsPerMeter / settings.SegmentsPerBiome
 
 local function platform(segment, frame, spec, biome)
 	local size = Vector3.new(spec.width, settings.Thickness, spec.length)
@@ -27,7 +19,7 @@ local function platform(segment, frame, spec, biome)
 	local stripe = Geometry.light(segment.model, Vector3.new(size.X * 0.82, 0.18, 0.08),
 		edge, biome.Accent)
 	if spec.motion or spec.spin then
-		local motion = Obstacles.mount(slab, stripe, spec)
+		local motion = Obstacles.mount(slab, stripe, spec, segment.level)
 		if motion then
 			slab.Color = biome.Surface:Lerp(cyan, 0.35)
 			stripe.Color = cyan
@@ -40,7 +32,7 @@ local function platform(segment, frame, spec, biome)
 end
 
 local function twins(segment, frame, spec, biome)
-	local pair = { tiles = {}, color = biome.Surface }
+	local pair = { tiles = {}, color = biome.Surface, period = segment.level.SwitchPeriod }
 	local spacing = spec.twins * (spec.width + settings.TwinGap) / 2
 	for _, x in { spacing, -spacing } do
 		local tile = frame * CFrame.new(x, 0, 0)
@@ -66,41 +58,67 @@ local function decorate(segment, biome, side)
 			shaft * CFrame.new(sign * 5.5, 0, sign * 4.5), biome.Trim)
 	end
 	local marker = shaft * CFrame.new(38, 0, -14)
-	if biome == Config.Biomes[2] then
+	if biome.Landmark == "Shard" then
 		local angle = math.rad(45)
 		local diamond = marker * CFrame.Angles(angle, 0, 0)
 		Geometry.block(segment.model, "Shard", Vector3.new(2, 7, 7), diamond, biome.Core, biome.Material)
 		Geometry.light(segment.model, Vector3.new(1.5, 7.3, 7.3), diamond, biome.Trim)
-		return
+	elseif biome.Landmark == "Arch" then
+		for _, sign in { -1, 1 } do
+			Geometry.block(segment.model, "Pillar", Vector3.new(2, 10, 2),
+				marker * CFrame.new(0, -1, sign * 4), biome.Surface, biome.Material)
+		end
+		Geometry.block(segment.model, "Lintel", Vector3.new(3, 1.8, 12),
+			marker * CFrame.new(0, 4, 0), biome.Core, biome.Material)
+		Geometry.light(segment.model, Vector3.new(3.1, 0.3, 12), marker * CFrame.new(0, 4, 0), biome.Accent)
+	elseif biome.Landmark == "Crystal" then
+		for i = -1, 1 do
+			local crystal = marker * CFrame.new(0, 0, i * 3) * CFrame.Angles(-i * 0.45, 0.6, 0)
+			Geometry.light(segment.model, Vector3.new(1.5, 12 - math.abs(i) * 5, 1.5),
+				crystal, if i == 0 then biome.Accent else biome.Trim)
+		end
+	elseif biome.Landmark == "Rift" then
+		local rift = marker * CFrame.Angles(0.35, 0, 0)
+		for i = 0, 3 do
+			local edge = rift * CFrame.Angles(i * math.pi / 2, 0, 0) * CFrame.new(0, 0, 5)
+			Geometry.light(segment.model, Vector3.new(0.45, 10.45, 0.45), edge, biome.Trim)
+		end
+		Geometry.light(segment.model, Vector3.new(1, 6, 1), rift, biome.Accent)
+	elseif biome.Landmark == "Vent" then
+		Geometry.block(segment.model, "Vent", Vector3.new(4, 14, 8), marker, biome.Core, biome.Material)
+		for i = -1, 1 do
+			Geometry.light(segment.model, Vector3.new(4.3, 0.65, 8.3), marker * CFrame.new(0, i * 3, 0), biome.Trim)
+		end
+	else
+		Geometry.block(segment.model, "Beacon", Vector3.new(2, segment.height * 1.65, 2),
+			marker, metal, Enum.Material.Metal)
+		Geometry.light(segment.model, Vector3.new(2.1, 0.7, 2.1), marker, biome.Accent)
 	end
-	Geometry.block(segment.model, "Beacon", Vector3.new(2, segment.height * 1.65, 2),
-		marker, metal, Enum.Material.Metal)
-	Geometry.light(segment.model, Vector3.new(2.1, 0.7, 2.1), marker, biome.Accent)
 end
 
 local function generate(tower, elapsed)
 	local entry = tower.top
-	local levelIndex = bandAt(Config.Difficulty, entry.Y)
-	local level = Config.Difficulty[levelIndex]
-	local biome = Config.Biomes[bandAt(Config.Biomes, entry.Y)]
-	local pattern = Obstacles.choose(tower.random, levelIndex, tower.previous, tower.used)
-	local direction = tower.random:NextInteger(0, 1) * 2 - 1
-	local height = settings.Steps * level.Rise
-	local exit = entry * CFrame.new(0, height, -settings.Side)
+	local stage = 1 + math.floor(tower.index / settings.SegmentsPerBiome)
+	local entering = tower.index % settings.SegmentsPerBiome == 0
+	local level = Config.difficultyFor(stage)
+	local biome = Config.biomeFor(stage)
+	local pattern = Obstacles.choose(tower.random, stage, tower.previous, tower.used, entering)
+	local steps, guardTurn = Obstacles.layout(pattern, level, tower.random, tower.index == 0, tower.guardTurn)
+	tower.guardTurn = guardTurn
+	local exit = entry * CFrame.new(0, segmentHeight, -settings.Side)
 	local segment = {
 		model = Instance.new("Model"), motions = {}, entry = entry, exit = exit * turn,
-		height = height, difficulty = level.Name, id = pattern.id,
+		height = segmentHeight, level = level, id = pattern.id,
 	}
 	segment.model.Name = string.format("%03d_%s", tower.index + 1, segment.id)
-	segment.model:SetAttribute("Difficulty", segment.difficulty)
+	segment.model:SetAttribute("Difficulty", stage)
 	segment.model:SetAttribute("Biome", biome.Name)
 	segment.model.Parent = tower.folder
-	for index = 1, settings.Steps - 1 do
-		local spec = pattern.generate(index, level, direction)
-		local distance = spec.distance or settings.Side * index / settings.Steps
-		local frame = entry * CFrame.new(spec.offset or 0, level.Rise * index, -distance)
+	for index, spec in steps do
+		local rise = segmentHeight * index / settings.Steps + spec.stagger
+		local frame = entry * CFrame.new(spec.offset, rise, -spec.distance)
 		if spec.spin then
-			frame *= CFrame.Angles(0, spec.spin * 2 * math.pi * elapsed / settings.RotationPeriod, 0)
+			frame *= CFrame.Angles(0, spec.spin * 2 * math.pi * elapsed / level.RotationPeriod, 0)
 		end
 		if spec.twins then
 			twins(segment, frame, spec, biome)
@@ -108,11 +126,15 @@ local function generate(tower, elapsed)
 			platform(segment, frame, spec, biome)
 		end
 	end
-	platform(segment, exit, { width = settings.Landing, length = settings.Landing }, biome)
+	-- The shared corner at exactly 100 m belongs to the new biome.
+	local boundary = (tower.index + 1) % settings.SegmentsPerBiome == 0
+	local nextBiome = if boundary then Config.biomeFor(stage + 1) else biome
+	platform(segment, exit, { width = settings.Landing, length = settings.Landing }, nextBiome)
 	local landing = segment.exit * CFrame.new(0, -settings.Thickness, 0)
 	local rim = settings.Landing + 0.18
-	Geometry.block(segment.model, "Landing trim", Vector3.new(rim, 0.32, rim), landing, biome.Trim, Enum.Material.Metal)
-	Geometry.arrow(segment.model, segment.exit, biome.Accent)
+	Geometry.block(segment.model, "Landing trim", Vector3.new(rim, 0.32, rim), landing, nextBiome.Trim,
+		if boundary then Enum.Material.Neon else Enum.Material.Metal)
+	Geometry.arrow(segment.model, segment.exit, nextBiome.Accent)
 	decorate(segment, biome, tower.index % 4)
 
 	tower.index += 1
@@ -130,20 +152,20 @@ function Tower.update(tower, leaderY, lavaY, elapsed)
 		tower.animated[old] = nil
 		old.model:Destroy()
 	end
-	local maxRise = Config.Difficulty[#Config.Difficulty].Rise * settings.Steps
-	while tower.top.Y - leaderY < settings.LookAhead * maxRise do
-		if #tower.segments >= settings.MaxSegments or tower.top.Y + maxRise > settings.BaseY + settings.MaxHeight then
+	while tower.top.Y - leaderY < settings.LookAhead * segmentHeight do
+		if #tower.segments >= settings.MaxSegments or tower.top.Y + segmentHeight > settings.BaseY + settings.MaxHeight then
 			warn("Course safety limit reached. Ending the round.")
 			return false
 		end
 		generate(tower, elapsed)
 	end
-	local offset = settings.Travel * math.sin(2 * math.pi * elapsed / settings.Period)
 	for segment in tower.animated do
 		if segment.twins then
 			Obstacles.updateTwins(segment.twins, elapsed)
 		end
 		for _, motion in segment.motions do
+			local level = segment.level
+			local offset = level.Travel * math.sin(2 * math.pi * elapsed / level.Period)
 			motion.slide.TargetPosition = offset * motion.direction
 		end
 	end

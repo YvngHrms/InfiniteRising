@@ -398,25 +398,25 @@ local function lavaDistance(subject)
 	return math.max(0, (subject:GetAttribute("Height") or 0) - lava / Config.StudsPerMeter)
 end
 
-local previousBiome
+local highestStage
 local recordShown = false
 local messageUntil = 0
-local function updateBanner(subject, biome)
+local function updateBanner(subject, biome, stage)
 	if subject ~= player then
-		previousBiome = nil
+		highestStage = nil
 		recordShown = false
 		banner.Visible = false
 		messageUntil = 0
 		return
 	end
 	local text
-	if previousBiome and biome.Meters > previousBiome.Meters then
-		text = biome.Name
+	if highestStage and stage > highestStage then
+		text = string.format("%d m  %s", (stage - 1) * Config.BiomeMeters, biome.Name)
 	elseif not recordShown and player:GetAttribute("Record") and bestFor(player) > 0 then
 		text = if state:GetAttribute("Mode") == "Daily" then "New daily best!" else "New personal best!"
 		recordShown = true
 	end
-	previousBiome = biome
+	highestStage = math.max(highestStage or 1, stage)
 	if text then
 		achievement.Text = text
 		achievement.TextColor3 = biome.Accent
@@ -425,13 +425,13 @@ local function updateBanner(subject, biome)
 	banner.Visible = os.clock() < messageUntil
 end
 
-local function updateStats(subject, biome, seconds, distance, danger)
+local function updateStats(subject, biome, stage, seconds, distance, danger)
 	local current = subject:GetAttribute("Height") or 0
 	local high = subject:GetAttribute("Peak") or 0
 	local record = math.max(high, bestFor(subject))
 	local margin = math.clamp(distance / 25, 0, 1)
 	local accent = if danger then amber else biome.Accent
-	biomeName.Text = string.upper(biome.Name)
+	biomeName.Text = string.format("%02d  %s", stage, string.upper(biome.Name))
 	biomeName.TextColor3 = biome.Accent
 	height.Text = meters(math.max(0, current))
 	peak.Text = "Peak     " .. meters(high)
@@ -457,8 +457,8 @@ function HUD.render(phase, subject, seconds)
 	local playing = phase == "Climb" or phase == "Countdown"
 	local watching = subject and subject ~= player
 	local distance = lavaDistance(subject)
-	local biome, danger = Effects.update(playing, subject, distance)
-	updateBanner(subject, biome)
+	local biome, danger, stage = Effects.update(playing, subject, distance)
+	updateBanner(subject, biome, stage)
 	if subject or phase == "Results" or phase == "Elimination" then
 		board.Visible = false
 		shop.Visible = false
@@ -525,7 +525,7 @@ function HUD.render(phase, subject, seconds)
 		remaining.Text = "Time limit   " .. timer(if phase == "Countdown" then Config.Round.Duration else seconds)
 	elseif stats.Visible then
 		local timeLeft = if phase == "Countdown" then Config.Round.Duration else seconds
-		updateStats(subject, biome, timeLeft, distance, danger)
+		updateStats(subject, biome, stage, timeLeft, distance, danger)
 		if watching then
 			name.Text = "Watching   " .. subject.Name
 			local canSwitch = (state:GetAttribute("Alive") or 0) > 1

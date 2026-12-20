@@ -61,6 +61,31 @@ local function alternating(index, level, direction)
 	return basic(index, level)
 end
 
+local function shuttle(index, level, direction)
+	if index ~= 2 then
+		return beam(index, level)
+	end
+	local pad = basic(index, level)
+	if settings.MovingEnabled then
+		pad.motion = direction
+	end
+	return pad
+end
+
+local function switchingBeams(index, level, direction)
+	if index == 2 then
+		return alternating(index, level, direction)
+	end
+	return beam(index, level)
+end
+
+local function crosswind(index, level, direction)
+	if index == 2 then
+		return rotating(index, level, direction)
+	end
+	return moving(index, level, direction)
+end
+
 local catalog = {
 	{ id = "BasicPlatforms", minLevel = 1, generate = basic },
 	{ id = "ZigzagPlatforms", minLevel = 1, generate = zigzag },
@@ -71,11 +96,14 @@ local catalog = {
 	{ id = "MixedParkour", minLevel = 2, generate = mixed },
 	{ id = "NarrowBeams", minLevel = 3, generate = beam },
 	{ id = "AlternatingPlatforms", minLevel = 3, generate = alternating },
+	{ id = "Shuttle", minLevel = 4, generate = shuttle },
+	{ id = "SwitchingBeams", minLevel = 5, generate = switchingBeams },
+	{ id = "Crosswind", minLevel = 6, generate = crosswind },
 }
 
 local Obstacles = {}
 
-function Obstacles.choose(random, level, previous, used)
+function Obstacles.choose(random, level, previous, used, entering)
 	if not previous then
 		used[catalog[1]] = true
 		return catalog[1]
@@ -83,6 +111,10 @@ function Obstacles.choose(random, level, previous, used)
 	local options = {}
 	for _, pattern in catalog do
 		if pattern.minLevel <= level and not used[pattern] then
+			if entering and pattern.minLevel == level then
+				used[pattern] = true
+				return pattern
+			end
 			table.insert(options, pattern)
 		end
 	end
@@ -99,9 +131,49 @@ function Obstacles.choose(random, level, previous, used)
 	return chosen
 end
 
+-- Bend the route between fixed corners. The middle pad takes the full bend.
+-- Leave headroom around turns and reserve clearance for the entire rail.
+function Obstacles.layout(pattern, level, random, launch, guardTurn)
+	local direction = random:NextInteger(0, 1) * 2 - 1
+	local bend = random:NextNumber(0.55, 1) * level.Bend * (random:NextInteger(0, 1) * 2 - 1)
+	local stagger = random:NextNumber(0.5, 1) * level.Stagger * (random:NextInteger(0, 1) * 2 - 1)
+	local spacing = random:NextNumber(-level.Spacing, level.Spacing)
+	if launch then
+		bend, stagger, spacing = 0, 0, 0
+	elseif pattern.generate == rotating or pattern.generate == crosswind then
+		spacing = -math.abs(spacing)
+	end
+	if pattern.generate == moving or pattern.generate == crosswind then
+		-- The outside end of either rail must still reach the middle pad,
+		-- even when the previous turn forces the first rail outwards.
+		bend = if guardTurn then math.abs(bend) else math.max(-3, bend)
+	end
+	local steps = {}
+	for index = 1, settings.Steps - 1 do
+		local spec = pattern.generate(index, level, direction)
+		local middle = index == 2
+		local shift = if middle then bend else bend * 0.5
+		if pattern.generate == zigzag then
+			shift = bend * 0.25
+		end
+		local travel = if spec.motion then level.Travel else 0
+		local inward = if middle then -7 else -3.4
+		if index == 1 and guardTurn then
+			inward = 0
+		end
+		spec.offset = math.max(inward + travel, (spec.offset or 0) + shift)
+		local delta = if middle then 0 elseif index == 1 then spacing else -spacing
+		spec.distance = spec.distance or settings.Side * index / settings.Steps + delta
+		spec.stagger = if middle then 0 else stagger
+		steps[index] = spec
+	end
+	local last = steps[#steps]
+	return steps, last.offset < (if last.motion then level.Travel else 0)
+end
+
 -- A physical carriage carries standing avatars through friction. Only its
 -- target changes during play. The rail bounds all possible landing positions.
-function Obstacles.mount(platform, stripe, spec)
+function Obstacles.mount(platform, stripe, spec, level)
 	local rail = platform:Clone()
 	rail.Name = "Guide"
 	rail.Size = Vector3.one
@@ -127,15 +199,15 @@ function Obstacles.mount(platform, stripe, spec)
 		joint = Instance.new("HingeConstraint")
 		joint.ActuatorType = Enum.ActuatorType.Motor
 		joint.MotorMaxTorque = 100000
-		joint.AngularVelocity = 2 * math.pi * spec.spin / settings.RotationPeriod
+		joint.AngularVelocity = 2 * math.pi * spec.spin / level.RotationPeriod
 	else
 		joint = Instance.new("PrismaticConstraint")
 		joint.LimitsEnabled = true
-		joint.LowerLimit = -settings.Travel
-		joint.UpperLimit = settings.Travel
+		joint.LowerLimit = -level.Travel
+		joint.UpperLimit = level.Travel
 		joint.ActuatorType = Enum.ActuatorType.Servo
 		joint.ServoMaxForce = 100000
-		joint.Speed = settings.SlideSpeed
+		joint.Speed = 2 * math.pi * level.Travel / level.Period
 	end
 	joint.Attachment0 = pivot
 	joint.Attachment1 = carriage
@@ -153,7 +225,7 @@ end
 -- A safe neighbour appears before the old tile turns off. The warning
 -- interval is longer than a full jump, even when two players arrive together.
 function Obstacles.updateTwins(pair, elapsed)
-	local period = settings.SwitchPeriod
+	local period = pair.period
 	local step = math.floor(elapsed / period)
 	local warning = elapsed % period >= period - settings.SwitchWarning
 	local first = if step % 2 == 0 then 1 else 2
